@@ -478,13 +478,23 @@ while true; do
         # Display gatekeeper status and list all active guests
         # Shows bypass status, device list with hostnames, and command hints
         elif [ "$CMD" = "STATUS" ]; then
-            # Check global bypass status by counting rules in gatekeeper_forward chain
-            # If chain is empty (no drop/accept rules), gatekeeper is disabled
-            RULE_COUNT=$(nft list chain inet fw4 gatekeeper_forward 2>/dev/null | grep -c "drop\|accept" || echo "0")
-            if [ "$RULE_COUNT" = "0" ]; then
+            # Check global bypass status. The authoritative signal is the
+            # persistent gatekeeper.main.disabled UCI flag set by DISABLE: it
+            # survives automatic fw4 reloads (network/firewall events) that
+            # would otherwise re-populate the gatekeeper_forward chain and
+            # make a pure rule-count heuristic report ENABLED while gatekeeper
+            # is actually disabled. Fall back to the chain heuristic only when
+            # the flag is unset, so a manually flushed chain still shows as
+            # disabled.
+            if [ "$(uci -q get gatekeeper.main.disabled)" = "1" ]; then
                 BYPASS="🔓 DISABLED"
             else
-                BYPASS="🛡️ ENABLED"
+                RULE_COUNT=$(nft list chain inet fw4 gatekeeper_forward 2>/dev/null | grep -c "drop\|accept" || echo "0")
+                if [ "$RULE_COUNT" = "0" ]; then
+                    BYPASS="🔓 DISABLED"
+                else
+                    BYPASS="🛡️ ENABLED"
+                fi
             fi
             
             # Query both approved and denied MAC lists for active timeouts
